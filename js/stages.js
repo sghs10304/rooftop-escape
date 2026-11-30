@@ -6,7 +6,7 @@ const Stages = (() => {
   function enter(i) {
     const f = floors[i];
     f.seen = true; f.since = 0;
-    if (i < World.ROOF) { Camera.near = true; say(`${i + 1}F 일반 주거층`); } // 전투 시작: 자동 확대
+    if (i < World.ROOF) { Camera.near = true; say(`${i + 1}F 일반 주거층`); Enemies.startFloor(i); } // 전투 시작: 자동 확대
     else say('옥상');
   }
   function say(text) { banner = { text, t: 2.2 }; }
@@ -14,12 +14,12 @@ const Stages = (() => {
     floors = Array.from({ length: World.ROOF + 1 }, make);
     move = null; enter(0); floors[0].reveal = 0;
   }
-  // 좀비가 없는 동안 K 키로 클리어를 대신함
+  // 층의 감염자를 모두 처치하면 클리어
   function clear(p) {
     const f = floors[p.floor];
     if (p.floor >= World.ROOF || f.cleared || move) return;
     f.cleared = true; Camera.near = false; say('클리어 - 비상구가 열렸습니다');
-    Effects.shake(5);
+    Effects.shake(5); Sound.play('clunk');
   }
 
   const PHASE = { walk: 9, open: .3, enter: .4, climb: .8, exit: .45 };
@@ -38,10 +38,10 @@ const Stages = (() => {
         f.glow = approach(f.glow, 1, 6, dt);
       }
     });
-    if (cmd.clear) clear(p);
+    if (!p.down && Enemies.floor === p.floor && Enemies.remaining() === 0) clear(p);
     const f = floors[p.floor], side = p.floor < World.ROOF ? World.exitSide(p.floor) : 0;
     if (!move) {
-      if (side && f.cleared && f.exitOpen > .9 && p.grounded && p.swing < 0 && Math.abs(p.x - World.doorX(side)) < 95) {
+      if (side && f.cleared && !p.down && f.exitOpen > .9 && p.grounded && p.swing < 0 && Math.abs(p.x - World.doorX(side)) < 95) {
         move = { name: 'walk', t: 0, side };
       } else return cmd;
     }
@@ -72,7 +72,7 @@ const Stages = (() => {
     return auto;
   }
   return {
-    reset, update,
+    reset, update, say,
     get floors() { return floors; }, get moving() { return move; }, get banner() { return banner; }
   };
 })();

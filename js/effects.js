@@ -1,19 +1,24 @@
 // 시야 그림자, 층 조명, 어둠 속 단서, 번개, 비, 흔들림
 const Effects = (() => {
   const { BW, FH } = CFG, rnd = World.rnd, box = World.box;
-  let time = 0, quake = 0, flash = 0, nextFlash = 9, clue = null, nextClue = 4;
+  let time = 0, quake = 0, flash = 0, nextFlash = 9, clue = null, nextClue = 4, pain = 0;
+  let drops = [], shots = [];
   const LAMPS = [330, 660, 960, 1260, 1590];
   const dark = document.createElement('canvas'); dark.width = BW / 2; dark.height = FH / 2;
   const d = dark.getContext('2d');
 
   function update(dt, p) {
     time += dt; quake = Math.max(0, quake - dt * 18); flash = Math.max(0, flash - dt * 2.6);
-    if ((nextFlash -= dt) <= 0) { flash = 1; nextFlash = 11 + Math.random() * 14; }
+    pain = Math.max(0, pain - dt * 1.8);
+    for (const b of drops) { b.life -= dt; b.vy += 700 * dt; b.x += b.vx * dt; b.y = Math.min(b.floor, b.y + b.vy * dt); if (b.y >= b.floor) b.vx = 0; }
+    drops = drops.filter(b => b.life > 0);
+    shots = shots.filter(s => (s.t += dt) < .09);
+    if ((nextFlash -= dt) <= 0) { Sound.play('thunder'); flash = 1; nextFlash = 11 + Math.random() * 14; }
     if (clue && (clue.t += dt) > 1.3) clue = null;
     // 바로 위의 가려진 층에서 쿵 하고 먼지가 떨어짐
     if ((nextClue -= dt) <= 0) {
       nextClue = 6 + Math.random() * 8;
-      if (p.floor + 1 < World.ROOF) { clue = { floor: p.floor + 1, x: 250 + Math.random() * 1400, t: 0 }; quake = Math.max(quake, 3); }
+      if (p.floor + 1 < World.ROOF) { clue = { floor: p.floor + 1, x: 250 + Math.random() * 1400, t: 0 }; Sound.play('bang'); quake = Math.max(quake, 3); }
     }
   }
 
@@ -107,9 +112,35 @@ const Effects = (() => {
     }
     c.stroke();
   }
+  function blood(x, y, dir) {
+    const floor = Math.ceil((y + 1) / FH) * FH;
+    for (let k = 0; k < 11 && drops.length < 160; k++)
+      drops.push({ x, y, floor, vx: dir * (30 + Math.random() * 200), vy: -170 + Math.random() * 220, life: .5 + Math.random() * 1.4, r: 1.2 + Math.random() * 2.4 });
+  }
+  function muzzle(x, y, endX) { shots.push({ x, y, endX, t: 0 }); }
+  // 어둠을 덧그린 뒤에 그려야 하는 것: 피, 총구 화염
+  function front(c) {
+    c.fillStyle = '#5c0f0d';
+    for (const b of drops) c.fillRect(b.x, b.y - b.r, b.r * 1.5, b.r);
+    for (const s of shots) {
+      const dir = Math.sign(s.endX - s.x) || 1, g = c.createRadialGradient(s.x, s.y, 1, s.x, s.y, 130);
+      g.addColorStop(0, 'rgba(255,200,110,.55)'); g.addColorStop(1, 'rgba(255,160,60,0)');
+      box(c, s.x - 130, s.y - 100, 260, 188, g);
+      c.strokeStyle = 'rgba(255,225,160,.55)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(s.endX, s.y); c.stroke();
+      c.fillStyle = '#ffe7a8'; c.beginPath(); c.moveTo(s.x, s.y - 6); c.lineTo(s.x + dir * 28, s.y); c.lineTo(s.x, s.y + 6); c.fill();
+    }
+  }
+  function vignette(c, p) { // 피격과 낮은 체력의 붉은 테두리
+    const a = Math.max(pain * .55, p.hp <= 35 ? .25 + .1 * Math.sin(time * 8) : 0);
+    if (!a) return;
+    const g = c.createRadialGradient(CFG.W / 2, CFG.H / 2, CFG.H * .35, CFG.W / 2, CFG.H / 2, CFG.W * .62);
+    g.addColorStop(0, 'rgba(110,0,0,0)'); g.addColorStop(1, `rgba(110,0,0,${a})`);
+    box(c, 0, 0, CFG.W, CFG.H, g);
+  }
   return {
-    update, shade, sky, rain,
-    shake(v) { quake = v; },
+    update, shade, blood, muzzle, front, vignette,
+    hurt() { pain = 1; quake = 8; }, sky, rain,
+    shake(v) { quake = Math.max(quake, v); },
     get offset() { return quake ? (Math.random() - .5) * quake : 0; },
     get time() { return time; }
   };

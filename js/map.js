@@ -113,11 +113,15 @@ const World = (() => {
     for (let k = 0; k < 8; k++) box(c, x - 41 + k * 11, top + h - 7, 6, 7, k % 2 ? '#14150f' : '#a8872d');
   }
 
-  function drawFloor(c, i, st) {
+  function drawFloor(c, i, st, doors) {
     if (!cache[i]) cache[i] = paintFloor(i);
     const fy = floorY(i), side = exitSide(i);
     c.drawImage(cache[i], 0, fy - FH + 16, BW, FH);
-    for (const x of ROOMS) roomDoor(c, x, fy);
+    for (const x of ROOMS) {
+      const d = doors && doors.find(d => d.x === x);
+      // 흔들리다가 벌컥 열리고, 잠시 뒤 닫힘
+      roomDoor(c, x, fy, d && d.t > 1 ? clamp(Math.min((d.t - 1) * 6, (2.4 - d.t) * 3), 0, 1) : 0, d && d.t < 1 ? d.t : 0);
+    }
     // 들어온 쪽 문 (1층은 건물 입구)
     exitDoor(c, doorX(-side), fy, st.entryOpen, .12);
     exitDoor(c, doorX(side), fy, st.exitOpen, st.glow);

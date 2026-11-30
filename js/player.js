@@ -18,7 +18,8 @@ const Player = (() => {
   }
 
   function create(x) {
-    const p = { x, floor: 0, alpha: 1, y: World.floorY(0), vy: 0, face: 1, grounded: true, moving: false, phase: 0, time: 0, swing: -1 };
+    const p = { x, floor: 0, alpha: 1, y: World.floorY(0), vy: 0, face: 1, grounded: true, moving: false, phase: 0, time: 0, swing: -1,
+      hp: 100, lives: 1, down: false, downT: 0, safe: 0, stun: 0, arms: Weapons.create() };
     p.pose = target(p);
     return p;
   }
@@ -45,18 +46,37 @@ const Player = (() => {
     return q;
   }
 
+  // 피격 후 0.5초는 추가 피해 없음
+  function hurt(p, damage, from) {
+    if (p.down || p.safe > 0 || p.alpha < 1) return;
+    p.hp = Math.max(0, p.hp - damage); p.safe = .5; p.stun = .18; p.knock = from;
+    Sound.play('hurt'); Effects.hurt(); Effects.blood(p.x, p.y - 105, from);
+    if (p.hp <= 0) { p.down = true; p.downT = 0; p.swing = -1; p.arms.reload = -1; }
+  }
+
   function update(p, cmd, dt) {
-    p.time += dt;
-    if (cmd.melee && p.swing < 0) p.swing = 0;
+    p.time += dt; p.safe = Math.max(0, p.safe - dt); p.stun = Math.max(0, p.stun - dt);
+    if (p.down) {
+      p.downT += dt; p.moving = false; p.y = World.floorY(p.floor); p.vy = 0; p.grounded = true;
+      // 솔로 추가 목숨: 3초 뒤 그 자리에서 체력 40
+      if (p.lives > 0 && p.downT >= 3) { p.lives--; p.down = false; p.hp = 40; p.safe = 2; Stages.say('다시 일어났습니다 - 추가 목숨 사용'); }
+      return;
+    }
+    const [minX, maxX] = World.bounds(p.floor);
+    if (p.stun > 0) {
+      p.x = clamp(p.x + p.knock * 120 * dt, minX, maxX);
+      cmd = { move: 0 };
+    }
+    Weapons.update(p, cmd, dt);
     if (p.swing >= 0) { p.swing += dt / SWING; if (p.swing >= 1) p.swing = -1; }
     if (cmd.move && p.swing < 0) p.face = cmd.move;
-    const before = p.x;
+    const before = p.x, oldPhase = p.phase;
     const speed = CFG.SPEED * (p.swing >= 0 ? .35 : 1);
-    const [minX, maxX] = World.bounds(p.floor);
     p.x = clamp(p.x + cmd.move * speed * dt, minX, maxX);
     p.moving = Math.abs(p.x - before) > .1;
     // 이동 거리에 맞춰 발을 움직여 미끄러짐을 줄임 (뒷걸음이면 반대로)
     if (p.moving) p.phase = (p.phase + (p.x - before) * p.face / 138 + 1) % 1;
+    if (p.moving && p.grounded && Math.floor(oldPhase * 2) !== Math.floor(p.phase * 2)) Sound.play('step');
     if (cmd.jump && p.grounded) { p.vy = -CFG.JUMP; p.grounded = false; }
     const g = World.floorY(p.floor);
     if (p.grounded) p.y = g;
@@ -66,6 +86,12 @@ const Player = (() => {
     }
     // 자세 전환이 뚝 끊기지 않게 보간
     const q = target(p);
+    const w = p.arms;
+    if (w.current === 'pistol') {
+      const bob = p.moving ? Math.sin(p.phase * Math.PI * 4) * 1.5 : 0;
+      q.hx = 38 - w.kick * 7; q.hy = 5 + bob - w.kick * 3; q.lean -= w.kick * 5;
+      if (w.reload >= 0) { q.hx = 24; q.hy = 17 + 4 * Math.sin(w.reload * Math.PI * 3); }
+    }
     for (const k in q) p.pose[k] = approach(p.pose[k], q[k], 22, dt);
   }
 
@@ -111,14 +137,17 @@ const Player = (() => {
     c.globalAlpha = p.alpha;
     c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath();
     c.ellipse(p.x, World.floorY(p.floor) + 1, 28, 4, 0, 0, Math.PI * 2); c.fill();
-    c.translate(p.x, p.y); c.scale(p.face, 1);
+    if (p.safe > 0 && !p.down && Math.floor(p.safe * 14) % 2) c.globalAlpha = p.alpha * .55;
+    const fall = p.down ? smooth(clamp(p.downT / .5, 0, 1)) : 0;
+    c.translate(p.x, p.y - 12 * fall); c.scale(p.face, 1); c.rotate(-fall * Math.PI / 2);
 
     const hipX = q.hipX, hipY = q.hipY;
     const r = q.lean * Math.PI / 180, ux = Math.sin(r), uy = -Math.cos(r);
     const T = (h, f) => [hipX + ux * h - uy * f, hipY + uy * h + ux * f];
     const sh = T(42, 1);
     const hx = sh[0] + q.hx, hy = sh[1] + q.hy;
-    const [kx, ky] = dir(q.bat, -7);
+    const gun = p.arms.current === 'pistol';
+    const [kx, ky] = gun ? [-3, 3] : dir(q.bat, -7);
 
     function arm(front) {
       const col = shade('#4d5c40', front ? 1 : .62);
@@ -143,8 +172,15 @@ const Player = (() => {
     poly(c, [T(46, -9), T(44, -22), T(32, -25), T(11, -21), T(9, -9)], '#52422c');
     leg(0); leg(1);
     // 방망이는 몸 뒤로 젖힐 때 몸통 뒤에 그림
-    const behind = q.bat > 175;
+    const behind = !gun && q.bat > 175;
     const bat = () => {
+      if (gun) {
+        poly(c, [[hx - 3, hy - 2], [hx + 3, hy - 2], [hx, hy + 9], [hx - 6, hy + 8]], '#17191b');
+        poly(c, [[hx - 5, hy - 8], [hx + 19, hy - 8], [hx + 19, hy - 2], [hx - 5, hy - 2]], '#34383c');
+        c.fillStyle = '#7d848a'; c.fillRect(hx - 3, hy - 8, 20, 1.5);
+        if (p.arms.reload >= .15 && p.arms.reload < .6) { c.fillStyle = '#222527'; c.fillRect(hx - 7, hy + 9 + (p.arms.reload - .15) * 55, 6, 12); }
+        return;
+      }
       const [ax, ay] = dir(q.bat, -12), [bx, by] = dir(q.bat, 56);
       capsule(c, hx + ax, hy + ay, hx + bx, hy + by, 2.4, 5.3, '#96703f');
       const [gx, gy] = dir(q.bat, 7);
@@ -163,7 +199,7 @@ const Player = (() => {
     poly(c, H([[-11, 4], [-13, -8], [-5, -16], [7, -15], [12, -8], [4, -9], [-1, -5], [-4, 2], [-6, 6]]), '#2f2119');
     poly(c, H([[-3, 5], [2, 8], [11, 8], [8, 13], [1, 13]]), '#705342');
     c.fillStyle = '#18141a'; c.fillRect(cx + 5, cy - 2, 3, 2);
-    if (!behind) bat();
+    if (!behind && !gun) bat();
     // 타격 궤적
     if (p.swing > .50 && p.swing < .78) {
       c.lineCap = 'butt';
@@ -175,7 +211,8 @@ const Player = (() => {
       }
     }
     const front = arm(true); fist(front, true);
+    if (gun) bat();
     c.restore();
   }
-  return { create, update, draw };
+  return { create, update, draw, hurt, kit: { ik, capsule, poly, dir, shade } };
 })();
