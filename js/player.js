@@ -18,7 +18,7 @@ const Player = (() => {
   }
 
   function create(x) {
-    const p = { x, y: World.ground(x), vy: 0, face: 1, grounded: true, moving: false, phase: 0, time: 0, swing: -1 };
+    const p = { x, floor: 0, alpha: 1, y: World.floorY(0), vy: 0, face: 1, grounded: true, moving: false, phase: 0, time: 0, swing: -1 };
     p.pose = target(p);
     return p;
   }
@@ -52,12 +52,13 @@ const Player = (() => {
     if (cmd.move && p.swing < 0) p.face = cmd.move;
     const before = p.x;
     const speed = CFG.SPEED * (p.swing >= 0 ? .35 : 1);
-    p.x = clamp(p.x + cmd.move * speed * dt, 30, World.WIDTH - 70);
+    const [minX, maxX] = World.bounds(p.floor);
+    p.x = clamp(p.x + cmd.move * speed * dt, minX, maxX);
     p.moving = Math.abs(p.x - before) > .1;
     // 이동 거리에 맞춰 발을 움직여 미끄러짐을 줄임 (뒷걸음이면 반대로)
     if (p.moving) p.phase = (p.phase + (p.x - before) * p.face / 138 + 1) % 1;
     if (cmd.jump && p.grounded) { p.vy = -CFG.JUMP; p.grounded = false; }
-    const g = World.ground(p.x);
+    const g = World.floorY(p.floor);
     if (p.grounded) p.y = g;
     else {
       p.vy += CFG.GRAVITY * dt; p.y += p.vy * dt;
@@ -106,17 +107,13 @@ const Player = (() => {
       const m = {}; for (const k in q) m[k] = lerp(q[k], goal[k], w);
       q = m;
     }
-    const baseY = p.y;
-    // 계단에서는 각 발이 그 자리의 바닥 높이를 따라감
-    const slope = fx => p.grounded ? clamp(World.ground(p.x + fx * p.face) - baseY, -18, 18) : 0;
-    const drop = Math.max(0, slope(q.f0x), slope(q.f1x)) * .6;
-
     c.save();
-    c.fillStyle = 'rgba(0,0,0,.4)'; c.beginPath();
-    c.ellipse(p.x, World.ground(p.x) + 2, 30, 5, 0, 0, Math.PI * 2); c.fill();
-    c.translate(p.x, baseY); c.scale(p.face, 1);
+    c.globalAlpha = p.alpha;
+    c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath();
+    c.ellipse(p.x, World.floorY(p.floor) + 1, 28, 4, 0, 0, Math.PI * 2); c.fill();
+    c.translate(p.x, p.y); c.scale(p.face, 1);
 
-    const hipX = q.hipX, hipY = q.hipY + drop;
+    const hipX = q.hipX, hipY = q.hipY;
     const r = q.lean * Math.PI / 180, ux = Math.sin(r), uy = -Math.cos(r);
     const T = (h, f) => [hipX + ux * h - uy * f, hipY + uy * h + ux * f];
     const sh = T(42, 1);
@@ -134,7 +131,7 @@ const Player = (() => {
     const fist = (a, front) => capsule(c, a.ex - 1, a.ey, a.ex + 2, a.ey + 1, 4.6, 4.6, shade('#b07e60', front ? 1 : .65));
     function leg(n) {
       const f = n ? 1 : .62, hpx = hipX + (n ? 4 : -4);
-      const fx = n ? q.f1x : q.f0x, fy = (n ? q.f1y : q.f0y) + slope(fx) - 5;
+      const fx = n ? q.f1x : q.f0x, fy = (n ? q.f1y : q.f0y) - 5;
       const a = ik(hpx, hipY, fx, fy, 37, 36, 1);
       capsule(c, hpx, hipY, a.jx, a.jy, 10, 7.2, shade('#323c4a', f));
       capsule(c, a.jx, a.jy, a.ex, a.ey, 7.2, 5, shade('#323c4a', f));
