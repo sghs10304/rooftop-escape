@@ -98,8 +98,9 @@ const Enemies = (() => {
             Effects.shake(12); Effects.blood(e.x, World.floorY(e.floor) - 80, e.face);
             e.hp = 0; e.state = 'dead'; e.t = 0; e.fall = -e.face; Items.drop(e.floor, e.x);
           } else if (d > -18 && d < T.reach + (e.type === 'jumper' ? 40 : 16) && p.y > World.floorY(p.floor) - (e.type === 'jumper' ? 82 : 55)) {
+            const vulnerable = !p.down && p.safe <= 0;
             Player.hurt(p, T.damage, e.face);
-            if (e.type === 'grappler' && !p.down) { p.grabbed = 1.5; p.grabEscape = 0; p.grabLast = 0; Stages.say('포박당했습니다! 좌우 방향키를 번갈아 눌러 탈출하세요'); }
+            if (e.type === 'grappler' && vulnerable) { p.grabbed = 1.5; p.grabEscape = 0; p.grabLast = 0; Stages.say('포박당했습니다! 좌우 방향키를 번갈아 눌러 탈출하세요'); }
           }
         }
       } else if (e.state === 'strike' && e.t > (e.type === 'jumper' ? .58 : .4)) {
@@ -185,9 +186,9 @@ const Enemies = (() => {
     if (e.type !== 'walker') {
       const colors = { runner: '#e3c64f', tank: '#a64b3d', jumper: '#75b7d2', exploder: '#d56b32', grappler: '#9b79bd' };
       c.fillStyle = colors[e.type] || '#fff'; c.beginPath();
-      c.arc(0, -151 - (e.lift || 0), e.type === 'tank' ? 8 : 6, 0, Math.PI * 2); c.fill();
+      c.arc(0, -24 - (e.lift || 0), e.type === 'tank' ? 8 : 6, 0, Math.PI * 2); c.fill();
       if (e.type === 'exploder' && e.state === 'windup') {
-        c.strokeStyle = 'rgba(255,105,45,.8)'; c.lineWidth = 3; c.beginPath(); c.arc(0, -151, 13 + Math.sin(e.t * 18) * 3, 0, Math.PI * 2); c.stroke();
+        c.strokeStyle = 'rgba(255,105,45,.8)'; c.lineWidth = 3; c.beginPath(); c.arc(0, -24, 13 + Math.sin(e.t * 18) * 3, 0, Math.PI * 2); c.stroke();
       }
     }
     c.restore();
