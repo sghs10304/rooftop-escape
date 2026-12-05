@@ -94,10 +94,10 @@ const Enemies = (() => {
           e.state = 'strike'; e.t = 0; e.lift = 0;
           const d = (p.x - e.x) * e.face;
           if (e.type === 'exploder') {
-            if (dist < 165 && p.y > World.floorY(p.floor) - 85) Player.hurt(p, T.damage, e.face);
+            if (dist < 165 && p.y > World.floorY(p.floor) - 25) Player.hurt(p, T.damage, e.face);
             Effects.shake(12); Effects.blood(e.x, World.floorY(e.floor) - 80, e.face);
             e.hp = 0; e.state = 'dead'; e.t = 0; e.fall = -e.face; Items.drop(e.floor, e.x);
-          } else if (d > -18 && d < T.reach + (e.type === 'jumper' ? 40 : 16) && p.y > World.floorY(p.floor) - (e.type === 'jumper' ? 82 : 55)) {
+          } else if (d > -18 && d < T.reach + (e.type === 'jumper' ? 40 : 16) && p.y > World.floorY(p.floor) - 25) {
             const vulnerable = !p.down && p.safe <= 0;
             Player.hurt(p, T.damage, e.face);
             if (e.type === 'grappler' && vulnerable) { p.grabbed = 1.5; p.grabEscape = 0; p.grabLast = 0; Stages.say('포박당했습니다! 좌우 방향키를 번갈아 눌러 탈출하세요'); }
@@ -139,7 +139,7 @@ const Enemies = (() => {
     if (e.state === 'emerge') alpha = clamp(e.t / .55, 0, 1);
     c.globalAlpha = alpha;
     c.fillStyle = 'rgba(0,0,0,.4)'; c.beginPath(); c.ellipse(e.x, fy + 1, 30, 4, 0, 0, 7); c.fill();
-    c.translate(e.x, fy - (e.state === 'dead' ? 11 * clamp(e.t / .55, 0, 1) : 0));
+    c.translate(e.x, fy - (e.state === 'dead' ? 11 * clamp(e.t / .55, 0, 1) : 0) - (e.lift || 0));
     c.scale(e.face, 1); c.rotate(rot * e.face * e.face);
     if (e.state === 'emerge') { const k = lerp(.9, 1, alpha); c.scale(k, k); }
 
