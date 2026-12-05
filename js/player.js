@@ -19,7 +19,7 @@ const Player = (() => {
 
   function create(x) {
     const p = { x, floor: 0, alpha: 1, y: World.floorY(0), vy: 0, face: 1, grounded: true, moving: false, phase: 0, time: 0, swing: -1,
-      hp: 100, lives: 1, down: false, downT: 0, safe: 0, stun: 0, arms: Weapons.create() };
+      hp: 100, lives: 1, down: false, downT: 0, safe: 0, stun: 0, stamina: 100, grabbed: 0, grabEscape: 0, grabLast: 0, arms: Weapons.create() };
     p.pose = target(p);
     return p;
   }
@@ -61,6 +61,13 @@ const Player = (() => {
       // 솔로 추가 목숨: 3초 뒤 그 자리에서 체력 40
       if (p.lives > 0 && p.downT >= 3) { p.lives--; p.down = false; p.hp = 40; p.safe = 2; Stages.say('다시 일어났습니다 - 추가 목숨 사용'); }
       return;
+    }
+    p.stamina = Math.min(100, p.stamina + (p.swing < 0 ? 10 : 3) * dt);
+    if (p.grabbed > 0) {
+      p.grabbed = Math.max(0, p.grabbed - dt);
+      if (cmd.move && cmd.move !== p.grabLast) { p.grabEscape++; p.grabLast = cmd.move; }
+      if (p.grabEscape >= 4) { p.grabbed = 0; Stages.say('포박에서 탈출했습니다'); }
+      else cmd = { ...cmd, move: 0, jump: false };
     }
     const [minX, maxX] = World.bounds(p.floor);
     if (p.stun > 0) {
