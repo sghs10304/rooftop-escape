@@ -1,28 +1,50 @@
 // 일반 감염자: 방문에서 출몰, 추적, 준비 동작 후 공격
 const Enemies = (() => {
-  const TYPES = { walker: { hp: 50, damage: 8, speed: 96, reach: 66, windup: .42 } };
+  const TYPES = {
+    walker: { hp: 50, damage: 14, speed: 105, reach: 66, windup: .52 },
+    runner: { hp: 35, damage: 10, speed: 188, reach: 62, windup: .38 },
+    tank: { hp: 250, damage: 25, speed: 62, reach: 78, windup: .78 },
+    jumper: { hp: 45, damage: 12, speed: 112, reach: 72, windup: .68 },
+    exploder: { hp: 40, damage: 30, speed: 104, reach: 150, windup: 1.05 },
+    grappler: { hp: 55, damage: 10, speed: 92, reach: 100, windup: .72 }
+  };
   const COUNT = [4, 5, 6, 7, 8, 9]; // 층별 출몰 수
   const MAX_ALIVE = 7, MAX_ATTACKERS = 2, WARN = 1.0;
-  let list = [], doors = [], queue = 0, floor = -1, wait = 0;
+  let list = [], doors = [], queue = 0, floor = -1, wait = 0, spawnIndex = 0;
 
-  function reset() { list = []; doors = []; queue = 0; floor = -1; }
-  function startFloor(i) { floor = i; queue = COUNT[i] || 0; wait = 1.7; doors = []; }
+  function reset() { list = []; doors = []; queue = 0; floor = -1; wait = 0; spawnIndex = 0; }
+  function startFloor(i) { floor = i; queue = COUNT[i] || 0; wait = 1.7; doors = []; spawnIndex = 0; }
   const alive = i => list.filter(e => e.floor === i && e.hp > 0);
   const on = i => list.filter(e => e.floor === i && e.hp > 0 && e.state !== 'emerge');
   const remaining = () => queue + doors.filter(d => !d.spawned).length + alive(floor).length;
 
   function spawn(x) {
-    const T = TYPES.walker;
-    list.push({ type: 'walker', floor, x, hp: T.hp, face: 1, state: 'emerge', t: 0, phase: Math.random(), cool: 0,
-      speed: T.speed * (.8 + Math.random() * .45), offset: Math.random() * 18, flinch: 0, groan: 1 + Math.random() * 4 });
+    const pools = [
+      ['walker','walker','walker','walker'],
+      ['walker','walker','walker','runner','runner'],
+      ['walker','walker','runner','jumper','jumper','walker'],
+      ['walker','walker','runner','jumper','tank','walker','runner'],
+      ['walker','walker','runner','jumper','tank','grappler','walker','tank'],
+      ['walker','runner','jumper','tank','exploder','grappler','walker','runner','tank']
+    ];
+    const pool = pools[floor] || pools[0];
+    const type = pool[spawnIndex % pool.length];
+    spawnIndex++;
+    const T = TYPES[type];
+    list.push({ type, floor, x, hp: T.hp, face: 1, state: 'emerge', t: 0, phase: Math.random(), cool: 0,
+      speed: T.speed * (.88 + Math.random() * .24), offset: Math.random() * 18, flinch: 0, groan: 1 + Math.random() * 4,
+      lift: 0, grabbed: false });
   }
   function damage(e, amount, dir, push) {
-    e.hp -= amount; e.flinch = 1;
+    if (e.hp <= 0) return;
+    e.hp -= amount;
+    e.flinch = e.type === 'tank' ? .35 : 1;
+    const resistance = e.type === 'tank' ? .22 : 1;
     const [a, b] = World.bounds(e.floor);
-    e.x = clamp(e.x + dir * push, a, b);
+    e.x = clamp(e.x + dir * push * resistance, a, b);
     Effects.blood(e.x, World.floorY(e.floor) - 112, dir);
-    if (e.state === 'windup' && e.t < .18) { e.state = 'chase'; e.cool = .3; } // 초반에 때려야만 공격이 끊김
-    if (e.hp <= 0) { e.state = 'dead'; e.t = 0; e.fall = e.face === dir ? 1 : -1; Sound.play('groan'); Items.drop(e.floor, e.x); }
+    if (e.state === 'windup' && e.t < .18 && e.type !== 'tank' && e.type !== 'exploder') { e.state = 'chase'; e.cool = .3; }
+    if (e.hp <= 0) { e.hp = 0; e.state = 'dead'; e.t = 0; e.fall = e.face === dir ? 1 : -1; Sound.play('groan'); Items.drop(e.floor, e.x); }
   }
 
   function spawnUpdate(p, dt) {
@@ -47,7 +69,7 @@ const Enemies = (() => {
     if (p.floor === floor) spawnUpdate(p, dt);
     let attackers = list.filter(e => e.hp > 0 && (e.state === 'windup' || e.state === 'strike')).length;
     for (const e of list) {
-      e.t += dt; e.flinch = Math.max(0, e.flinch - dt * 3.5); e.cool = Math.max(0, e.cool - dt);
+      e.t += dt; e.flinch = Math.max(0, e.flinch - dt * (e.type === 'tank' ? 2.2 : 3.5)); e.cool = Math.max(0, e.cool - dt);
       if (e.state === 'dead' || e.floor !== p.floor) continue;
       if ((e.groan -= dt) <= 0) { e.groan = 3 + Math.random() * 5; Sound.play('groan'); }
       if (e.state === 'emerge') { if (e.t > .75) { e.state = 'chase'; e.t = 0; } continue; }
@@ -56,23 +78,35 @@ const Enemies = (() => {
       if (e.state === 'chase') {
         if (dist > 3) e.face = Math.sign(dx);
         if (p.down) continue;
-        if (dist > T.reach - 12 + e.offset) {
+        const trigger = e.type === 'exploder' ? T.reach : T.reach - 12 + e.offset;
+        if (dist > trigger) {
           const step = e.face * e.speed * dt;
-          // 서로 한 덩어리로 겹치지 않게 간격 유지
           const blocked = list.some(o => o !== e && o.hp > 0 && o.floor === e.floor && (o.x - e.x) * e.face > 0 &&
-            Math.abs(o.x - e.x) < 34 && Math.abs(p.x - o.x) < dist);
+            Math.abs(o.x - e.x) < (e.type === 'tank' ? 48 : 34) && Math.abs(p.x - o.x) < dist);
           if (!blocked) { e.x += step; e.phase = (e.phase + Math.abs(step) / 92) % 1; }
-        } else if (e.cool <= 0 && attackers < MAX_ATTACKERS) { e.state = 'windup'; e.t = 0; attackers++; Sound.play('snarl'); }
-      } else if (e.state === 'windup') {
-        if (e.t >= T.windup) {
-          e.state = 'strike'; e.t = 0;
-          const d = (p.x - e.x) * e.face;
-          if (d > -15 && d < T.reach + 16 && p.y > World.floorY(p.floor) - 55) Player.hurt(p, T.damage, e.face);
+        } else if (e.cool <= 0 && attackers < MAX_ATTACKERS) {
+          e.state = 'windup'; e.t = 0; attackers++; Sound.play('snarl');
+          if (e.type === 'exploder') { Effects.shake(2); }
         }
-      } else if (e.state === 'strike' && e.t > .4) { e.state = 'chase'; e.cool = .7 + Math.random() * .6; e.t = 0; }
+      } else if (e.state === 'windup') {
+        if (e.type === 'jumper') e.lift = Math.sin(Math.PI * clamp(e.t / T.windup, 0, 1)) * 58;
+        if (e.t >= T.windup) {
+          e.state = 'strike'; e.t = 0; e.lift = 0;
+          const d = (p.x - e.x) * e.face;
+          if (e.type === 'exploder') {
+            if (dist < 165 && p.y > World.floorY(p.floor) - 85) Player.hurt(p, T.damage, e.face);
+            Effects.shake(12); Effects.blood(e.x, World.floorY(e.floor) - 80, e.face);
+            e.hp = 0; e.state = 'dead'; e.t = 0; e.fall = -e.face; Items.drop(e.floor, e.x);
+          } else if (d > -18 && d < T.reach + (e.type === 'jumper' ? 40 : 16) && p.y > World.floorY(p.floor) - (e.type === 'jumper' ? 82 : 55)) {
+            Player.hurt(p, T.damage, e.face);
+            if (e.type === 'grappler' && !p.down) { p.grabbed = 1.5; p.grabEscape = 0; p.grabLast = 0; Stages.say('포박당했습니다! 좌우 방향키를 번갈아 눌러 탈출하세요'); }
+          }
+        }
+      } else if (e.state === 'strike' && e.t > (e.type === 'jumper' ? .58 : .4)) {
+        e.state = 'chase'; e.cool = e.type === 'grappler' ? 1.25 : .7 + Math.random() * .6; e.t = 0;
+      }
     }
   }
-
   function draw(c, e, time) {
     const { ik, capsule, poly, dir, shade } = Player.kit;
     const fy = World.floorY(e.floor), s = Math.sin(e.phase * Math.PI * 2);
@@ -148,6 +182,14 @@ const Enemies = (() => {
     c.fillStyle = '#25201f'; c.beginPath(); c.ellipse(5.5, -2, 4.2, 3, 0, 0, 7); c.fill();
     c.fillStyle = '#d3d0bd'; c.fillRect(5.5, -2.8, 2.6, 1.8);
     c.fillStyle = 'rgba(80,18,14,.8)'; c.fillRect(1, 2, 2.4, 8);
+    if (e.type !== 'walker') {
+      const colors = { runner: '#e3c64f', tank: '#a64b3d', jumper: '#75b7d2', exploder: '#d56b32', grappler: '#9b79bd' };
+      c.fillStyle = colors[e.type] || '#fff'; c.beginPath();
+      c.arc(0, -151 - (e.lift || 0), e.type === 'tank' ? 8 : 6, 0, Math.PI * 2); c.fill();
+      if (e.type === 'exploder' && e.state === 'windup') {
+        c.strokeStyle = 'rgba(255,105,45,.8)'; c.lineWidth = 3; c.beginPath(); c.arc(0, -151, 13 + Math.sin(e.t * 18) * 3, 0, Math.PI * 2); c.stroke();
+      }
+    }
     c.restore();
   }
 
