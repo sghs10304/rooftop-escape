@@ -62,7 +62,7 @@ const Player = (() => {
       if (p.lives > 0 && p.downT >= 3) { p.lives--; p.down = false; p.hp = 40; p.safe = 2; Stages.say('다시 일어났습니다 - 추가 목숨 사용'); }
       return;
     }
-    p.stamina = Math.min(100, p.stamina + (p.swing < 0 ? 20 : 5) * dt);
+    p.stamina = Math.min(100, p.stamina + (p.swing < 0 ? 10 : 3) * dt);
     if (p.grabbed > 0) {
       p.grabbed = Math.max(0, p.grabbed - dt);
       if (cmd.move && cmd.move !== p.grabLast) { p.grabEscape++; p.grabLast = cmd.move; }
