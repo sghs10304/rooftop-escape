@@ -70,7 +70,10 @@
     // 위 왼쪽 체력, 위 가운데 층, 아래 왼쪽 무기
     World.box(ctx, 24, 22, 224, 18, 'rgba(0,0,0,.65)');
     World.box(ctx, 26, 24, 220 * p.hp / 100, 14, p.hp > 35 ? '#6f9a63' : '#a8372c');
-    text(`체력 ${p.hp}   추가 목숨 ${p.lives}`, 24, 62, 16, '#d9dccd', 'left');
+    World.box(ctx, 26, 46, 220, 7, 'rgba(0,0,0,.65)');
+    World.box(ctx, 26, 46, 220 * p.stamina / 100, 7, '#c6aa58');
+    text(`체력 ${p.hp}   추가 목숨 ${p.lives}`, 24, 70, 16, '#d9dccd', 'left');
+    if (p.grabbed > 0) text(`포박 탈출 ${Math.min(4, p.grabEscape)} / 4`, CFG.W / 2, 82, 20, '#e4bd68');
     const left = Enemies.floor === p.floor ? Enemies.remaining() : 0;
     text((p.floor < World.ROOF ? `${p.floor + 1}F` : '옥상') + (left ? `  ·  남은 감염자 ${left}` : ''), CFG.W / 2, 40, 22, '#e4e4d6');
     text(w.current === 'bat' ? '야구방망이' : w.reload >= 0 ? '권총  재장전 중…' : `권총  ${w.mag} / ${w.spare}`, 24, CFG.H - 48, 22, '#e4e4d6', 'left');
